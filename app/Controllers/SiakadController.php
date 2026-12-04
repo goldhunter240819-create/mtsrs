@@ -1694,6 +1694,46 @@ class SiakadController {
         require __DIR__ . '/../../resources/views/siakad/monitoring_nilai_cetak.php';
     }
 
+    public function monitoringNilaiCetakBlanko() {
+        $db = Database::connect();
+        $inst = Branding::getInstitusi();
+
+        $kelas_id = isset($_GET['kelas_id']) ? intval($_GET['kelas_id']) : 0;
+        $mapel_id = isset($_GET['mapel_id']) ? intval($_GET['mapel_id']) : 0;
+        $guru_id = isset($_GET['guru_id']) ? intval($_GET['guru_id']) : 0;
+        $jumlah_ph = isset($_GET['jumlah_ph']) ? max(1, min(15, intval($_GET['jumlah_ph']))) : 5;
+
+        $stmtK = $db->prepare("SELECT nama_kelas FROM kelas WHERE id = ?");
+        $stmtK->execute([$kelas_id]);
+        $kelas = $stmtK->fetchColumn();
+
+        $stmtM = $db->prepare("SELECT nama_mapel FROM mapel WHERE id = ?");
+        $stmtM->execute([$mapel_id]);
+        $mapel = $stmtM->fetchColumn();
+
+        $guru = '';
+        if ($guru_id > 0) {
+            $stmtG = $db->prepare("SELECT nama FROM guru WHERE id = ?");
+            $stmtG->execute([$guru_id]);
+            $guru = $stmtG->fetchColumn();
+        }
+        if (empty($guru)) {
+            $stmtJG = $db->prepare("SELECT g.nama FROM jadwal_pelajaran j JOIN guru g ON j.guru_id = g.id WHERE j.kelas_id = ? AND j.mapel_id = ? LIMIT 1");
+            $stmtJG->execute([$kelas_id, $mapel_id]);
+            $guru = $stmtJG->fetchColumn() ?: '.............................';
+        }
+
+        $stmtS = $db->prepare("SELECT id, nis, nama FROM siswa WHERE kelas_id = ? AND status = 'Aktif' ORDER BY nama ASC");
+        $stmtS->execute([$kelas_id]);
+        $siswa_list = $stmtS->fetchAll(\PDO::FETCH_ASSOC);
+
+        if (empty($kelas) || empty($mapel)) {
+            die("Data Kelas atau Mapel tidak ditemukan. Harap periksa kembali pilihan Anda.");
+        }
+
+        require __DIR__ . '/../../resources/views/siakad/cetak_blanko_kosong.php';
+    }
+
     public function guruCetakKartu() {
         $db = Database::connect();
         $guruList = $db->query("SELECT g.*, u.qr_token FROM guru g LEFT JOIN users u ON g.user_id = u.id ORDER BY g.nama ASC")->fetchAll();

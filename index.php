@@ -166,6 +166,7 @@ $router->add('POST', '/siakad/jurnal-global/settings', [\App\Controllers\SiakadC
 $router->add('GET', '/siakad/monitoring-nilai', [\App\Controllers\SiakadController::class, 'monitoringNilai']);
 $router->add('GET', '/siakad/monitoring-nilai/detail', [\App\Controllers\SiakadController::class, 'monitoringNilaiDetail']);
 $router->add('GET', '/siakad/monitoring-nilai/cetak', [\App\Controllers\SiakadController::class, 'monitoringNilaiCetak']);
+$router->add('GET', '/siakad/monitoring-nilai/cetak-blanko', [\App\Controllers\SiakadController::class, 'monitoringNilaiCetakBlanko']);
 
 $router->add('GET', '/siakad/siswa', [\App\Controllers\SiakadController::class, 'siswa']);
 $router->add('POST', '/siakad/siswa/save', [\App\Controllers\SiakadController::class, 'siswaSave']);
@@ -536,9 +537,16 @@ $router->add('POST', '/guru/jurnal/save', [\App\Controllers\WebGuruController::c
 
 // Nilai Harian Guru (Web)
 $router->add('GET', '/guru/nilai-harian', [\App\Controllers\WebGuruController::class, 'nilaiHarian']);
+$router->add('GET', '/guru/nilai-harian/rekap-detail', [\App\Controllers\WebGuruController::class, 'nilaiHarianRekapDetail']);
 $router->add('GET', '/guru/nilai-harian/input', [\App\Controllers\WebGuruController::class, 'nilaiHarianInput']);
 $router->add('POST', '/guru/nilai-harian/save', [\App\Controllers\WebGuruController::class, 'nilaiHarianSave']);
 $router->add('POST', '/guru/nilai-harian/delete', [\App\Controllers\WebGuruController::class, 'nilaiHarianDelete']);
+
+// Export RDM & Sinkronisasi Token
+$router->add('GET', '/rdm/export/sumatif', [\App\Controllers\RdmExportController::class, 'exportSumatif']);
+$router->add('GET', '/rdm/export/sas', [\App\Controllers\RdmExportController::class, 'exportSas']);
+$router->add('POST', '/rdm/sync-token', [\App\Controllers\RdmExportController::class, 'syncToken']);
+$router->add('GET', '/rdm/check-token', [\App\Controllers\RdmExportController::class, 'checkToken']);
 $router->add('GET', '/guru/berkas', [\App\Controllers\WebGuruController::class, 'berkas']);
 $router->add('POST', '/guru/berkas', [\App\Controllers\WebGuruController::class, 'berkas']);
 $router->add('GET', '/guru/berkas/hapus/{id}', [\App\Controllers\WebGuruController::class, 'hapusBerkas']);

@@ -139,9 +139,8 @@ class WebGuruController {
 
     public function nilaiHarian() {
         $activeMenu = 'guru_nilai_harian';
-        $title = 'Nilai Harian | MTs RS';
+        $title = 'Rekap Nilai Harian | MTs RS';
         $db = Database::connect('core');
-        $siakad_db = Database::connect('siakad');
 
         $guru_id = $_SESSION['guru_id'] ?? null;
         if (!$guru_id) { Helper::redirect('/guru'); }
@@ -150,66 +149,132 @@ class WebGuruController {
         $tahun_ajaran_id = $active_year ? $active_year['id'] : 1;
         $semester = $active_year ? $active_year['semester'] : 'Ganjil';
 
-        $filter_kelas_id = (int)($_GET['kelas_id'] ?? 0);
-        $filter_mapel_id = (int)($_GET['mapel_id'] ?? 0);
+        // Kelas yang diampu guru ini
+        $stmtK = $db->prepare("SELECT DISTINCT k.id, k.nama_kelas 
+                               FROM jadwal_pelajaran jp 
+                               JOIN kelas k ON jp.kelas_id = k.id 
+                               WHERE jp.guru_id = ? AND jp.tahun_ajaran_id = ?
+                               ORDER BY k.tingkat ASC, k.nama_kelas ASC");
+        $stmtK->execute([$guru_id, $tahun_ajaran_id]);
+        $kelas_mengajar = $stmtK->fetchAll(\PDO::FETCH_ASSOC);
 
-        // Fetch classes taught by this teacher
-        $kelas_mengajar = $db->query("SELECT DISTINCT k.id, k.nama_kelas 
-                                      FROM jadwal_pelajaran jp 
-                                      JOIN kelas k ON jp.kelas_id = k.id 
-                                      WHERE jp.guru_id = $guru_id AND jp.tahun_ajaran_id = $tahun_ajaran_id
-                                      ORDER BY k.tingkat ASC, k.nama_kelas ASC")->fetchAll();
+        // Semua pasangan kelas & mapel yang diampu guru ini
+        $stmtM = $db->prepare("SELECT DISTINCT jp.kelas_id, m.id as mapel_id, m.nama_mapel 
+                               FROM jadwal_pelajaran jp 
+                               JOIN mapel m ON jp.mapel_id = m.id 
+                               WHERE jp.guru_id = ? AND jp.tahun_ajaran_id = ?
+                               ORDER BY m.nama_mapel ASC");
+        $stmtM->execute([$guru_id, $tahun_ajaran_id]);
+        $mengajar_data = $stmtM->fetchAll(\PDO::FETCH_ASSOC);
 
-        // Fetch subjects taught by this teacher FOR THE SELECTED CLASS
-        $mapel_mengajar = [];
-        if ($filter_kelas_id > 0) {
-            $stmt = $db->prepare("SELECT DISTINCT m.id, m.nama_mapel 
-                                          FROM jadwal_pelajaran jp 
-                                          JOIN mapel m ON jp.mapel_id = m.id 
-                                          WHERE jp.guru_id = ? AND jp.tahun_ajaran_id = ? AND jp.kelas_id = ?
-                                          ORDER BY m.nama_mapel ASC");
-            $stmt->execute([$guru_id, $tahun_ajaran_id, $filter_kelas_id]);
-            $mapel_mengajar = $stmt->fetchAll();
-        }
-
-        $siswa_list = [];
-        $ph_list = [];
-        $ph_materi = [];
-        $nilai_grouped = [];
-
-        if ($filter_kelas_id > 0 && $filter_mapel_id > 0) {
-            // Ambil Siswa
-            $stmt = $siakad_db->prepare("SELECT id, nis, nama FROM siswa WHERE kelas_id = ? AND status = 'Aktif' ORDER BY nama ASC");
-            $stmt->execute([$filter_kelas_id]);
-            $siswa_list = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-
-            // Ambil jenis PH
-            $stmt = $siakad_db->prepare("SELECT jenis_evaluasi, MAX(materi) as materi FROM nilai_harian WHERE kelas_id = ? AND mapel_id = ? AND tahun_ajaran_id = ? AND semester = ? AND jenis_evaluasi LIKE 'PH %' GROUP BY jenis_evaluasi ORDER BY jenis_evaluasi ASC");
-            $stmt->execute([$filter_kelas_id, $filter_mapel_id, $tahun_ajaran_id, $semester]);
-            $ph_list_raw = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-            
-            foreach ($ph_list_raw as $ph) {
-                $ph_list[] = $ph['jenis_evaluasi'];
-                if (!empty($ph['materi'])) {
-                    $ph_materi[$ph['jenis_evaluasi']] = $ph['materi'];
-                }
-            }
-            if (empty($ph_list)) {
-                $ph_list = ['PH 1'];
-            }
-
-            // Ambil Semua Nilai
-            $stmt = $siakad_db->prepare("SELECT siswa_id, jenis_evaluasi, nilai FROM nilai_harian WHERE kelas_id = ? AND mapel_id = ? AND tahun_ajaran_id = ? AND semester = ?");
-            $stmt->execute([$filter_kelas_id, $filter_mapel_id, $tahun_ajaran_id, $semester]);
-            $nilai_raw = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-
-            foreach ($nilai_raw as $n) {
-                $nilai_grouped[$n['siswa_id']][$n['jenis_evaluasi']] = $n['nilai'];
-            }
-        }
+        // Ambil riwayat evaluasi yang sudah diinput pada kelas & mapel yang diampu guru ini
+        $stmtR = $db->prepare("
+            SELECT 
+                nh.kelas_id,
+                nh.mapel_id,
+                nh.jenis_evaluasi,
+                MAX(nh.materi) as materi,
+                DATE(MAX(nh.created_at)) as tanggal,
+                COUNT(DISTINCT nh.siswa_id) as jumlah_siswa,
+                AVG(nh.nilai) as rata_rata,
+                k.nama_kelas,
+                m.nama_mapel
+            FROM nilai_harian nh
+            JOIN kelas k ON nh.kelas_id = k.id
+            JOIN mapel m ON nh.mapel_id = m.id
+            WHERE nh.tahun_ajaran_id = ? AND nh.semester = ?
+              AND EXISTS (
+                  SELECT 1 FROM jadwal_pelajaran jp 
+                  WHERE jp.guru_id = ? AND jp.tahun_ajaran_id = ? 
+                    AND jp.kelas_id = nh.kelas_id AND jp.mapel_id = nh.mapel_id
+              )
+            GROUP BY nh.kelas_id, nh.mapel_id, nh.jenis_evaluasi, k.nama_kelas, m.nama_mapel
+            ORDER BY k.tingkat ASC, k.nama_kelas ASC, m.nama_mapel ASC, MAX(nh.created_at) DESC
+        ");
+        $stmtR->execute([$tahun_ajaran_id, $semester, $guru_id, $tahun_ajaran_id]);
+        $riwayat = $stmtR->fetchAll(\PDO::FETCH_ASSOC);
 
         ob_start();
         include __DIR__ . '/../../resources/views/guru/nilai_harian_index.php';
+        $content = ob_get_clean();
+
+        include __DIR__ . '/../../resources/views/layout.php';
+    }
+
+    public function nilaiHarianRekapDetail() {
+        $activeMenu = 'guru_nilai_harian';
+        $title = 'Detail Rekap Nilai Harian | MTs RS';
+        $db = Database::connect('core');
+        $institusi = Branding::getInstitusi();
+
+        $guru_id = $_SESSION['guru_id'] ?? null;
+        if (!$guru_id) { Helper::redirect('/guru'); }
+
+        $kelas_id = intval($_GET['kelas_id'] ?? 0);
+        $mapel_id = intval($_GET['mapel_id'] ?? 0);
+        if ($kelas_id <= 0 || $mapel_id <= 0) {
+            Helper::redirect('/guru/nilai-harian');
+        }
+
+        $active_year = \App\Core\AcademicYear::current();
+        $tahun_ajaran_id = $active_year ? $active_year['id'] : 1;
+        $tahun_ajaran = $active_year ? $active_year['name'] : '-';
+        $semester = $active_year ? $active_year['semester'] : 'Ganjil';
+
+        $stmtK = $db->prepare("SELECT nama_kelas FROM kelas WHERE id = ?");
+        $stmtK->execute([$kelas_id]);
+        $kelas = $stmtK->fetchColumn() ?: '-';
+
+        $stmtM = $db->prepare("SELECT nama_mapel FROM mapel WHERE id = ?");
+        $stmtM->execute([$mapel_id]);
+        $mapel = $stmtM->fetchColumn() ?: '-';
+
+        $stmtG = $db->prepare("SELECT nama FROM guru WHERE id = ?");
+        $stmtG->execute([$guru_id]);
+        $guru = $stmtG->fetchColumn() ?: ($_SESSION['nama'] ?? '-');
+
+        $stmtW = $db->prepare("SELECT g.nama FROM guru_tugas gt JOIN guru g ON gt.guru_id = g.id WHERE gt.tugas = 'Wali Kelas' AND (gt.keterangan = ? OR gt.keterangan = ?) AND gt.tahun_ajaran = ? LIMIT 1");
+        $stmtW->execute([$kelas, 'Kelas ' . $kelas, $tahun_ajaran]);
+        $wali_kelas = $stmtW->fetchColumn() ?: '-';
+
+        // Ambil daftar siswa aktif di kelas
+        $stmtS = $db->prepare("SELECT id, nis, nama FROM siswa WHERE kelas_id = ? AND status = 'Aktif' ORDER BY nama ASC");
+        $stmtS->execute([$kelas_id]);
+        $siswa_list = $stmtS->fetchAll(\PDO::FETCH_ASSOC);
+
+        // Ambil daftar PH
+        $stmtPH = $db->prepare("SELECT jenis_evaluasi, MAX(materi) as materi FROM nilai_harian WHERE kelas_id = ? AND mapel_id = ? AND tahun_ajaran_id = ? AND semester = ? AND jenis_evaluasi LIKE 'PH %' GROUP BY jenis_evaluasi");
+        $stmtPH->execute([$kelas_id, $mapel_id, $tahun_ajaran_id, $semester]);
+        $ph_raw = $stmtPH->fetchAll(\PDO::FETCH_ASSOC);
+        usort($ph_raw, function($a, $b) {
+            return strnatcasecmp($a['jenis_evaluasi'], $b['jenis_evaluasi']);
+        });
+
+        $ph_list = [];
+        $ph_materi = [];
+        foreach ($ph_raw as $ph) {
+            $ph_list[] = $ph['jenis_evaluasi'];
+            $ph_materi[$ph['jenis_evaluasi']] = $ph['materi'] ?: '-';
+        }
+        if (empty($ph_list)) {
+            $ph_list = ['PH 1'];
+            $ph_materi['PH 1'] = '-';
+        }
+
+        // Ambil semua nilai
+        $stmtN = $db->prepare("SELECT siswa_id, jenis_evaluasi, nilai FROM nilai_harian WHERE kelas_id = ? AND mapel_id = ? AND tahun_ajaran_id = ? AND semester = ?");
+        $stmtN->execute([$kelas_id, $mapel_id, $tahun_ajaran_id, $semester]);
+        $nilai_grouped = [];
+        foreach ($stmtN->fetchAll(\PDO::FETCH_ASSOC) as $n) {
+            $nilai_grouped[$n['siswa_id']][$n['jenis_evaluasi']] = $n['nilai'];
+        }
+
+        $kkm = (int)($institusi['kkm'] ?? 70);
+        $bobot_harian = (float)($institusi['bobot_harian'] ?? 50) / 100;
+        $bobot_pas = (float)($institusi['bobot_pas'] ?? 50) / 100;
+
+        ob_start();
+        include __DIR__ . '/../../resources/views/guru/nilai_harian_rekap_detail.php';
         $content = ob_get_clean();
 
         include __DIR__ . '/../../resources/views/layout.php';
@@ -259,7 +324,7 @@ class WebGuruController {
         
         $nilai_exist = [];
         $keterangan_exist = [];
-        $materi_exist = $nilai_exist_raw[0]['materi'] ?? '';
+        $materi_exist = $nilai_exist_raw[0]['materi'] ?? trim($_GET['materi'] ?? '');
         foreach ($nilai_exist_raw as $n) {
             $nilai_exist[$n['siswa_id']] = $n['nilai'];
             $keterangan_exist[$n['siswa_id']] = $n['keterangan'];

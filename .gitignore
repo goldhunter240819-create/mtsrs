@@ -1,4 +1,3 @@
-/vendor/
 /node_modules/
 .env
 /storage/
@@ -9,7 +8,8 @@ uploads/
 public/uploads/
 *.log
 scratch*
-temp*
+/temp*
+!assets/templates/rdm/*.xlsx
 curl_output.txt
 *.sql
 
