@@ -28,7 +28,7 @@ class RdmExportController
     }
 
     /**
-     * Pastikan kolom rdm_id_siswa tersedia di tabel siswa
+     * Pastikan kolom rdm_id_siswa tersedia di tabel siswa dan sinkronkan token yang diketahui
      */
     private static function ensureRdmColumn($db)
     {
@@ -40,6 +40,54 @@ class RdmExportController
         } catch (\Exception $e) {
             // Abaikan jika sudah ada atau tidak ada izin ALTER
         }
+        self::syncKnownTokens($db);
+    }
+
+    /**
+     * Sinkronisasi token RDM resmi yang sudah diketahui (Kelas VII.A)
+     */
+    private static function syncKnownTokens($db)
+    {
+        static $synced = false;
+        if ($synced) return;
+        $synced = true;
+
+        $knownTokens = [
+            ['nis' => '260001', 'nisn' => '3133293863', 'token' => 'WFZHL09XTWtvR2gza25oZWpnR2lzQT09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260002', 'nisn' => '0135491484', 'token' => 'NEhNZ1FTUWt3NWE5UkFnSnk0YjFkUT09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260003', 'nisn' => '3135482966', 'token' => 'OFJwQTZqcnM0RkVSU1pjL244THJCQT09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260004', 'nisn' => '0132719453', 'token' => 'RGdWRTltekxyQ2UzRHBCOVdTbGxFQT09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260006', 'nisn' => '3148876303', 'token' => 'ZlJ5YXIyS1VlSkVxRGJGV09JK1ljZz09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260007', 'nisn' => '0132055579', 'token' => 'ZDNVOFVHMml2aVZMWmxKTGV4T0c0QT09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260008', 'nisn' => '3148999276', 'token' => 'Rm4yWC9ITkdoVDdKdEVnNWZ2STNVdz09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260009', 'nisn' => '0147363191', 'token' => 'TVpGcGtpK1JweEJOaEJRS012M28vQT09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260010', 'nisn' => '0134965687', 'token' => 'WHFxV2l5OHVhZFNnd084dWIzU2hWQT09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260011', 'nisn' => '3136114468', 'token' => 'YVV2Z3gySGRkMFJvNmhmckVOdmNOZz09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260013', 'nisn' => '3134496582', 'token' => 'anl2RkdFK2NLbU80KzlKNXhERWtHdz09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260012', 'nisn' => '3148875914', 'token' => 'd3Z2YVptVkpmM3dTUkwwNDNyVTRMdz09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260016', 'nisn' => '0137093465', 'token' => 'ekVOR0p3alVTTGd1R3Ztc3Y4WEpNZz09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260015', 'nisn' => '0147359403', 'token' => 'cWFGMTI1TTB6UGltN0dUTmFFbUJIUT09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260017', 'nisn' => '0141044966', 'token' => 'a1pIeVhveFlKd3dPZzE4VEVON0hKUT09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260019', 'nisn' => '0135472134', 'token' => 'ZVBaQ1FHRDZ2MEJuTzEwTmI2Mm0zUT09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260020', 'nisn' => '0136143965', 'token' => 'OExnVTZkRUhHZG5WZ2hiZzlFazFodz09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260021', 'nisn' => '0134186916', 'token' => 'dFQ0R0I3SzJ6UUJKTWVDcVVEa0VYZz09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260022', 'nisn' => '0141561635', 'token' => 'ZSthZ0VWUjRoR2RsYVlaZXI4OXNEUT09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260023', 'nisn' => '0137450152', 'token' => 'VThESnhjbk1aU3hQYitXV1NCVHdudz09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260024', 'nisn' => '3148899763', 'token' => 'UGlyTG9aejRkS0F1V2g1UW1iRU1Mdz09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260025', 'nisn' => '0131216838', 'token' => 'dWFzWDE5NVRCNHRIQlBRZmpaSERNdz09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260026', 'nisn' => '3147337662', 'token' => 'RnV1TXJBVE15S0QrWTliaFozd0pxZz09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260027', 'nisn' => '3133318852', 'token' => 'cllvUngyd29OMEVwUEc4T3A3ZTE5UT09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260028', 'nisn' => '0148387016', 'token' => 'dC9uR0tZdlhsV0M0dGtqNGhjT2hrQT09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260029', 'nisn' => '3136555063', 'token' => 'OXNYanV6Q3dubHFybEhucVF6ZHBvZz09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+            ['nis' => '260030', 'nisn' => '3130164418', 'token' => 'VkNrem91Nk5ndU11YktkNndJVXNNUT09OmJUUmtjalJ6TkdoaU1YTTBaREJ1T1E9PQ'],
+        ];
+
+        try {
+            $stmt = $db->prepare("UPDATE siswa SET rdm_id_siswa = ? WHERE ((? != '' AND nisn = ?) OR (? != '' AND nis = ?)) AND (rdm_id_siswa IS NULL OR rdm_id_siswa != ?)");
+            foreach ($knownTokens as $row) {
+                $stmt->execute([$row['token'], $row['nisn'], $row['nisn'], $row['nis'], $row['nis'], $row['token']]);
+            }
+        } catch (\Exception $e) {}
     }
 
     /**
