@@ -633,8 +633,14 @@ class AbsenV2Controller {
 
             if ($absen) {
                 // Update absensi_siswa (rekap harian dan dashboard siswa)
-                $stmt = $db_siakad->prepare("UPDATE absensi_siswa SET status = ? WHERE id = ?");
-                $stmt->execute([$status, $id]);
+                // Jika diubah ke Hadir/Terlambat secara manual, pastikan jam_masuk terisi agar syncStatusPusat tidak mengembalikan ke Bolos
+                if (in_array($status, ['Hadir', 'Terlambat'])) {
+                    $stmt = $db_siakad->prepare("UPDATE absensi_siswa SET status = ?, jam_masuk = COALESCE(jam_masuk, TIME(created_at), CURTIME()) WHERE id = ?");
+                    $stmt->execute([$status, $id]);
+                } else {
+                    $stmt = $db_siakad->prepare("UPDATE absensi_siswa SET status = ? WHERE id = ?");
+                    $stmt->execute([$status, $id]);
+                }
 
                 // Sinkronkan juga ke absensi_permapel agar monitoring wali kelas / mapel ikut update
                 $stmt_sync = $db_siakad->prepare("UPDATE absensi_permapel SET status = ? WHERE siswa_id = ? AND tanggal = ?");
