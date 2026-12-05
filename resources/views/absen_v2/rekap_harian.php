@@ -83,7 +83,7 @@
                                     <td style="padding:12px 16px; font-weight:600; color:#0f172a;"><?php echo htmlspecialchars($a['nis']); ?></td>
                                     <td style="padding:12px 16px; font-weight:600; color:#0f172a;"><?php echo htmlspecialchars($a['nama']); ?></td>
                                     <td style="padding:12px 16px; color:#475569;"><?php echo htmlspecialchars($a['nama_kelas']); ?></td>
-                                    <td style="padding:12px 16px; color:#475569;"><?php echo date('H:i:s', strtotime($a['created_at'])); ?></td>
+                                    <td style="padding:12px 16px; color:#475569;"><?php echo !empty($a['jam_masuk']) ? date('H:i:s', strtotime($a['jam_masuk'])) : date('H:i:s', strtotime($a['created_at'])); ?></td>
                                     <td style="padding:12px 16px;">
                                         <?php if ($a['status'] == 'Hadir'): ?>
                                             <span style="background:#dcfce7; color:#15803d; padding:4px 10px; border-radius:100px; font-size:0.75rem; font-weight:700;">Hadir</span>
