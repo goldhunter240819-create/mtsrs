@@ -511,6 +511,17 @@ class AbsenV2Controller {
 
         $kelasList = $db_core->query("SELECT id, nama_kelas FROM kelas ORDER BY nama_kelas ASC")->fetchAll();
 
+        // Sinkronkan status terlambat vs bolos secara otomatis sebelum menampilkan rekap harian
+        if (!empty($kelas_id)) {
+            self::syncStatusPusat($tanggal, $kelas_id);
+        } else {
+            $stmtBolosKelas = $db_siakad->prepare("SELECT DISTINCT COALESCE(s.kelas_id, a.kelas_id) as kid FROM absensi_siswa a JOIN siswa s ON a.siswa_id = s.id WHERE a.tanggal = ? AND a.status = 'Bolos' AND a.jam_masuk IS NOT NULL");
+            $stmtBolosKelas->execute([$tanggal]);
+            foreach ($stmtBolosKelas->fetchAll(\PDO::FETCH_COLUMN) as $kid) {
+                if ($kid) self::syncStatusPusat($tanggal, $kid);
+            }
+        }
+
         $sql = "SELECT a.*, s.nama, s.nis, COALESCE(k_hist.nama_kelas, k.nama_kelas) as nama_kelas, COALESCE(rks.kelas_id, s.kelas_id) as actual_kelas_id 
                 FROM absensi_siswa a 
                 JOIN siswa s ON a.siswa_id = s.id 
@@ -658,6 +669,17 @@ class AbsenV2Controller {
         // Get class list for filter
         $kelasList = $db_core->query("SELECT id, nama_kelas FROM kelas ORDER BY nama_kelas ASC")->fetchAll();
 
+        // Sinkronkan status terlambat vs bolos secara otomatis sebelum menampilkan rekap harian
+        if (!empty($kelas_id)) {
+            self::syncStatusPusat($tanggal, $kelas_id);
+        } else {
+            $stmtBolosKelas = $db_siakad->prepare("SELECT DISTINCT COALESCE(s.kelas_id, a.kelas_id) as kid FROM absensi_siswa a JOIN siswa s ON a.siswa_id = s.id WHERE a.tanggal = ? AND a.status = 'Bolos' AND a.jam_masuk IS NOT NULL");
+            $stmtBolosKelas->execute([$tanggal]);
+            foreach ($stmtBolosKelas->fetchAll(\PDO::FETCH_COLUMN) as $kid) {
+                if ($kid) self::syncStatusPusat($tanggal, $kid);
+            }
+        }
+
         // Get class info if selected
         $nama_kelas = '';
         $nama_wali_kelas = "...................................................";
@@ -748,6 +770,17 @@ class AbsenV2Controller {
 
         $kelasList = $db_core->query("SELECT id, nama_kelas FROM kelas ORDER BY nama_kelas ASC")->fetchAll();
 
+        // Sinkronkan status terlambat vs bolos secara otomatis sebelum menampilkan rekap harian
+        if (!empty($kelas_id)) {
+            self::syncStatusPusat($tanggal, $kelas_id);
+        } else {
+            $stmtBolosKelas = $db_siakad->prepare("SELECT DISTINCT COALESCE(s.kelas_id, a.kelas_id) as kid FROM absensi_siswa a JOIN siswa s ON a.siswa_id = s.id WHERE a.tanggal = ? AND a.status = 'Bolos' AND a.jam_masuk IS NOT NULL");
+            $stmtBolosKelas->execute([$tanggal]);
+            foreach ($stmtBolosKelas->fetchAll(\PDO::FETCH_COLUMN) as $kid) {
+                if ($kid) self::syncStatusPusat($tanggal, $kid);
+            }
+        }
+
         $timelineData = [];
         $mapelColumns = [];
         $selectedKelas = '';
@@ -777,7 +810,7 @@ class AbsenV2Controller {
             $days = [1=>'Senin', 2=>'Selasa', 3=>'Rabu', 4=>'Kamis', 5=>'Jumat', 6=>'Sabtu', 7=>'Ahad'];
             $hari = $days[$dayNum];
 
-            $stmtMapel = $db_siakad->prepare("SELECT DISTINCT jp.mapel_id, m.nama_mapel, m.kode_mapel, MIN(jp.jam_ke) as min_jam 
+            $stmtMapel = $db_siakad->prepare("SELECT DISTINCT jp.mapel_id, m.nama_mapel, m.kode_mapel, MIN(jp.jam_ke) as min_jam, MIN(jp.jam_mulai) as jam_mulai 
                                               FROM jadwal_pelajaran jp 
                                               JOIN mapel m ON jp.mapel_id = m.id 
                                               WHERE jp.hari = ? AND jp.kelas_id = ? 
@@ -864,10 +897,29 @@ class AbsenV2Controller {
                             }
                         }
                     } else {
-                        // Ada scan gerbang: Cek apakah alpa di mapel (bolos kelas)
-                        if (in_array('Alpa', $statuses)) {
+                        // Ada scan gerbang: Cek apakah alpa di mapel setelah jam masuk (bolos kelas)
+                        $jamMasukFull = ($gate && !empty($gate['jam_masuk'])) ? $gate['jam_masuk'] : '00:00:00';
+                        $isTerlambatGate = ($row['status_pusat'] === 'Terlambat');
+                        $bolosKelas = false;
+                        $sudahHadirKelas = false;
+                        foreach ($mapelColumns as $mc) {
+                            $stM = $row['mapel_status'][$mc['mapel_id']] ?? '-';
+                            if (in_array($stM, ['Hadir', 'Terlambat'])) {
+                                $sudahHadirKelas = true;
+                            } elseif ($stM === 'Alpa') {
+                                $jamMulaiMapel = !empty($mc['jam_mulai']) ? $mc['jam_mulai'] : null;
+                                // Bolos jika: tidak terlambat di gerbang, ATAU sudah pernah hadir di jam sebelumnya, ATAU mapel dimulai setelah jam scan masuk
+                                if (!$isTerlambatGate || $sudahHadirKelas || ($jamMulaiMapel && $jamMulaiMapel > $jamMasukFull)) {
+                                    $bolosKelas = true;
+                                }
+                            }
+                        }
+
+                        if ($bolosKelas) {
                             $row['status_pusat'] = 'Bolos';
-                        } elseif ($row['status_pusat'] !== 'Terlambat') {
+                        } elseif ($isTerlambatGate) {
+                            $row['status_pusat'] = 'Terlambat';
+                        } else {
                             $row['status_pusat'] = 'Hadir';
                         }
                     }
@@ -900,6 +952,17 @@ class AbsenV2Controller {
         $db_siakad = Database::connect();
 
         $kelasList = $db_core->query("SELECT id, nama_kelas FROM kelas ORDER BY nama_kelas ASC")->fetchAll();
+
+        // Sinkronkan status terlambat vs bolos secara otomatis sebelum menampilkan rekap harian
+        if (!empty($kelas_id)) {
+            self::syncStatusPusat($tanggal, $kelas_id);
+        } else {
+            $stmtBolosKelas = $db_siakad->prepare("SELECT DISTINCT COALESCE(s.kelas_id, a.kelas_id) as kid FROM absensi_siswa a JOIN siswa s ON a.siswa_id = s.id WHERE a.tanggal = ? AND a.status = 'Bolos' AND a.jam_masuk IS NOT NULL");
+            $stmtBolosKelas->execute([$tanggal]);
+            foreach ($stmtBolosKelas->fetchAll(\PDO::FETCH_COLUMN) as $kid) {
+                if ($kid) self::syncStatusPusat($tanggal, $kid);
+            }
+        }
         $kls = array_filter($kelasList, function($k) use ($kelas_id) { return $k['id'] == $kelas_id; });
         $kls = reset($kls);
         $selectedKelas = $kls ? $kls['nama_kelas'] : '';
@@ -925,7 +988,7 @@ class AbsenV2Controller {
             $days = [1=>'Senin', 2=>'Selasa', 3=>'Rabu', 4=>'Kamis', 5=>'Jumat', 6=>'Sabtu', 7=>'Ahad'];
             $hari = $days[$dayNum];
 
-            $stmtMapel = $db_siakad->prepare("SELECT DISTINCT jp.mapel_id, m.nama_mapel, m.kode_mapel, MIN(jp.jam_ke) as min_jam 
+            $stmtMapel = $db_siakad->prepare("SELECT DISTINCT jp.mapel_id, m.nama_mapel, m.kode_mapel, MIN(jp.jam_ke) as min_jam, MIN(jp.jam_mulai) as jam_mulai 
                                               FROM jadwal_pelajaran jp 
                                               JOIN mapel m ON jp.mapel_id = m.id 
                                               WHERE jp.hari = ? AND jp.kelas_id = ? 
@@ -1006,10 +1069,29 @@ class AbsenV2Controller {
                             }
                         }
                     } else {
-                        // Ada scan gerbang: Cek apakah alpa di mapel (bolos kelas)
-                        if (in_array('Alpa', $statuses)) {
+                        // Ada scan gerbang: Cek apakah alpa di mapel setelah jam masuk (bolos kelas)
+                        $jamMasukFull = ($gate && !empty($gate['jam_masuk'])) ? $gate['jam_masuk'] : '00:00:00';
+                        $isTerlambatGate = ($row['status_pusat'] === 'Terlambat');
+                        $bolosKelas = false;
+                        $sudahHadirKelas = false;
+                        foreach ($mapelColumns as $mc) {
+                            $stM = $row['mapel_status'][$mc['mapel_id']] ?? '-';
+                            if (in_array($stM, ['Hadir', 'Terlambat'])) {
+                                $sudahHadirKelas = true;
+                            } elseif ($stM === 'Alpa') {
+                                $jamMulaiMapel = !empty($mc['jam_mulai']) ? $mc['jam_mulai'] : null;
+                                // Bolos jika: tidak terlambat di gerbang, ATAU sudah pernah hadir di jam sebelumnya, ATAU mapel dimulai setelah jam scan masuk
+                                if (!$isTerlambatGate || $sudahHadirKelas || ($jamMulaiMapel && $jamMulaiMapel > $jamMasukFull)) {
+                                    $bolosKelas = true;
+                                }
+                            }
+                        }
+
+                        if ($bolosKelas) {
                             $row['status_pusat'] = 'Bolos';
-                        } elseif ($row['status_pusat'] !== 'Terlambat') {
+                        } elseif ($isTerlambatGate) {
+                            $row['status_pusat'] = 'Terlambat';
+                        } else {
                             $row['status_pusat'] = 'Hadir';
                         }
                     }
@@ -1051,8 +1133,18 @@ class AbsenV2Controller {
         $days = [1=>'Senin', 2=>'Selasa', 3=>'Rabu', 4=>'Kamis', 5=>'Jumat', 6=>'Sabtu', 7=>'Ahad'];
         $hari = $days[$dayNum];
 
+        // Ambil batas jam terlambat siswa dari pengaturan
+        $batasTerlambat = '07:15:00';
+        try {
+            $stmtCfg = $db_core->query("SELECT nilai FROM absensi_pengaturan WHERE kunci = 'jam_terlambat' LIMIT 1");
+            $valCfg = $stmtCfg ? $stmtCfg->fetchColumn() : null;
+            if (!empty($valCfg)) {
+                $batasTerlambat = substr(trim($valCfg), 0, 5) . ':00';
+            }
+        } catch (\Exception $e) {}
+
         // Ambil urutan mapel hari ini berdasarkan jam_ke terkecil (Jam Pertama di posisi terdepan)
-        $stmtMapel = $db_siakad->prepare("SELECT jp.mapel_id, MIN(jp.jam_ke) as min_jam 
+        $stmtMapel = $db_siakad->prepare("SELECT jp.mapel_id, MIN(jp.jam_ke) as min_jam, MIN(jp.jam_mulai) as jam_mulai 
                                           FROM jadwal_pelajaran jp 
                                           WHERE jp.hari = ? AND jp.kelas_id = ?
                                           GROUP BY jp.mapel_id
@@ -1061,6 +1153,7 @@ class AbsenV2Controller {
         $mapels = $stmtMapel->fetchAll(\PDO::FETCH_ASSOC);
 
         $jurnals = [];
+        $jurnalJamMulai = [];
         $firstJurnalId = null;
         foreach ($mapels as $idx => $mc) {
             $stmtJurnal = $db_siakad->prepare("SELECT id FROM jurnal_guru WHERE tanggal = ? AND kelas_id = ? AND mapel_id = ? ORDER BY id DESC LIMIT 1");
@@ -1068,6 +1161,7 @@ class AbsenV2Controller {
             $j = $stmtJurnal->fetch(\PDO::FETCH_ASSOC);
             if ($j) {
                 $jurnals[] = $j['id'];
+                $jurnalJamMulai[$j['id']] = $mc['jam_mulai'] ?? null;
                 if ($idx === 0) {
                     $firstJurnalId = $j['id'];
                 }
@@ -1104,6 +1198,7 @@ class AbsenV2Controller {
             $isHadirJam1 = in_array($statusJamPertama, ['Hadir', 'Terlambat']);
 
             $statuses = [];
+            $statusPerJurnal = [];
             foreach ($jurnals as $jid) {
                 $stmtMS = $db_siakad->prepare("SELECT status FROM absensi_permapel WHERE jurnal_id = ? AND siswa_id = ?");
                 $stmtMS->execute([$jid, $s['id']]);
@@ -1116,6 +1211,7 @@ class AbsenV2Controller {
                     }
                     if (in_array($status, ['Hadir', 'Sakit', 'Izin', 'Alpa'])) {
                         $statuses[] = $status;
+                        $statusPerJurnal[$jid] = $status;
                     }
                 }
             }
@@ -1144,10 +1240,27 @@ class AbsenV2Controller {
                     }
                 } else {
                     // Siswa ADA scan masuk gerbang:
-                    if (in_array('Alpa', $statuses)) {
+                    $jamMasuk = substr($gate['jam_masuk'], 0, 8);
+                    $isGateTerlambat = ($gate_status === 'Terlambat') || ($jamMasuk > $batasTerlambat);
+
+                    $bolosKelas = false;
+                    $sudahHadirKelas = false;
+                    foreach ($jurnals as $jid) {
+                        $stJ = $statusPerJurnal[$jid] ?? null;
+                        if (in_array($stJ, ['Hadir', 'Terlambat'])) {
+                            $sudahHadirKelas = true;
+                        } elseif ($stJ === 'Alpa') {
+                            $jamMulaiMapel = !empty($jurnalJamMulai[$jid]) ? $jurnalJamMulai[$jid] : null;
+                            if (!$isGateTerlambat || $sudahHadirKelas || ($jamMulaiMapel && $jamMulaiMapel > $jamMasuk)) {
+                                $bolosKelas = true;
+                            }
+                        }
+                    }
+
+                    if ($bolosKelas) {
                         $statusPusat = 'Bolos'; // Bolos kelas
                     } else {
-                        $statusPusat = ($gate_status === 'Terlambat') ? 'Terlambat' : 'Hadir';
+                        $statusPusat = $isGateTerlambat ? 'Terlambat' : 'Hadir';
                     }
                 }
             }
@@ -1191,6 +1304,17 @@ class AbsenV2Controller {
         $db_siakad = Database::connect();
 
         $kelasList = $db_core->query("SELECT id, nama_kelas FROM kelas ORDER BY nama_kelas ASC")->fetchAll();
+
+        // Sinkronkan status terlambat vs bolos secara otomatis sebelum menampilkan rekap harian
+        if (!empty($kelas_id)) {
+            self::syncStatusPusat($tanggal, $kelas_id);
+        } else {
+            $stmtBolosKelas = $db_siakad->prepare("SELECT DISTINCT COALESCE(s.kelas_id, a.kelas_id) as kid FROM absensi_siswa a JOIN siswa s ON a.siswa_id = s.id WHERE a.tanggal = ? AND a.status = 'Bolos' AND a.jam_masuk IS NOT NULL");
+            $stmtBolosKelas->execute([$tanggal]);
+            foreach ($stmtBolosKelas->fetchAll(\PDO::FETCH_COLUMN) as $kid) {
+                if ($kid) self::syncStatusPusat($tanggal, $kid);
+            }
+        }
         $nama_kelas_dipilih = 'Semua Kelas';
         if (!empty($kelas_id)) {
             $kls = array_filter($kelasList, function($k) use ($kelas_id) { return $k['id'] == $kelas_id; });
@@ -1295,6 +1419,17 @@ class AbsenV2Controller {
         $inst = $db_core->query("SELECT * FROM institusi LIMIT 1")->fetch();
         $kelasList = $db_core->query("SELECT id, nama_kelas FROM kelas ORDER BY nama_kelas ASC")->fetchAll();
 
+        // Sinkronkan status terlambat vs bolos secara otomatis sebelum menampilkan rekap harian
+        if (!empty($kelas_id)) {
+            self::syncStatusPusat($tanggal, $kelas_id);
+        } else {
+            $stmtBolosKelas = $db_siakad->prepare("SELECT DISTINCT COALESCE(s.kelas_id, a.kelas_id) as kid FROM absensi_siswa a JOIN siswa s ON a.siswa_id = s.id WHERE a.tanggal = ? AND a.status = 'Bolos' AND a.jam_masuk IS NOT NULL");
+            $stmtBolosKelas->execute([$tanggal]);
+            foreach ($stmtBolosKelas->fetchAll(\PDO::FETCH_COLUMN) as $kid) {
+                if ($kid) self::syncStatusPusat($tanggal, $kid);
+            }
+        }
+
         // Get Active Days Per Class (Excluding Friday & Holidays)
         $sqlActiveDays = "SELECT COALESCE(rks.kelas_id, s.kelas_id) as kelas_id, 
                                  COUNT(DISTINCT CASE WHEN WEEKDAY(a.tanggal) != 4 THEN a.tanggal END) as active_days
@@ -1364,6 +1499,17 @@ class AbsenV2Controller {
         $db_siakad = Database::connect();
 
         $kelasList = $db_core->query("SELECT id, nama_kelas FROM kelas ORDER BY nama_kelas ASC")->fetchAll();
+
+        // Sinkronkan status terlambat vs bolos secara otomatis sebelum menampilkan rekap harian
+        if (!empty($kelas_id)) {
+            self::syncStatusPusat($tanggal, $kelas_id);
+        } else {
+            $stmtBolosKelas = $db_siakad->prepare("SELECT DISTINCT COALESCE(s.kelas_id, a.kelas_id) as kid FROM absensi_siswa a JOIN siswa s ON a.siswa_id = s.id WHERE a.tanggal = ? AND a.status = 'Bolos' AND a.jam_masuk IS NOT NULL");
+            $stmtBolosKelas->execute([$tanggal]);
+            foreach ($stmtBolosKelas->fetchAll(\PDO::FETCH_COLUMN) as $kid) {
+                if ($kid) self::syncStatusPusat($tanggal, $kid);
+            }
+        }
 
         $where = "WHERE s.status IN ('Aktif', 'Alumni') AND (rks.id IS NOT NULL OR s.tahun_ajaran = '$active_year_name')";
         if (!empty($kelas_id)) {

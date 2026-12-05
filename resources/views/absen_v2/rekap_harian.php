@@ -96,7 +96,7 @@
                                         <?php endif; ?>
                                     </td>
                                     <td style="padding:12px 16px; text-align:center;">
-                                        <button onclick="openEditModal(<?php echo $a['id']; ?>, '<?php echo htmlspecialchars($a['nama']); ?>', '<?php echo $a['status']; ?>')" style="background:#3b82f6; color:white; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:0.8rem; font-weight:600; display:inline-flex; align-items:center; gap:5px;">
+                                        <button onclick="openEditModal(<?php echo (int)$a['id']; ?>, <?php echo htmlspecialchars(json_encode($a['nama']), ENT_QUOTES, 'UTF-8'); ?>, <?php echo htmlspecialchars(json_encode($a['status']), ENT_QUOTES, 'UTF-8'); ?>)" style="background:#3b82f6; color:white; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:0.8rem; font-weight:600; display:inline-flex; align-items:center; gap:5px;">
                                             <i data-lucide="edit-3" style="width:14px; height:14px;"></i> Edit
                                         </button>
                                     </td>
