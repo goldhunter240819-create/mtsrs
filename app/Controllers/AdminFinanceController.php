@@ -441,10 +441,12 @@ class AdminFinanceController {
             SELECT t.tanggal_bayar, t.keterangan, t.jenis, t.kategori, t.jumlah, g.user_id
             FROM keuangan_transaksi t
             LEFT JOIN guru g ON t.guru_id = g.id
-            WHERE t.keterangan NOT LIKE '%Pembayaran Kas:%'
+            WHERE t.siswa_id IS NULL
+              AND t.keterangan NOT LIKE '%Pembayaran Kas:%'
               AND t.keterangan NOT LIKE '%Auto-Split%'
               AND t.keterangan NOT LIKE '%Pembayaran Tagihan:%'
               AND t.keterangan NOT LIKE '%Pelunasan Tagihan:%'
+              AND t.keterangan NOT LIKE '%Pengalihan%'
               AND NOT EXISTS (
                   SELECT 1 FROM keuangan_komite_transaksi kt
                   WHERE kt.jenis = t.jenis 

@@ -41,12 +41,16 @@ $logoSrc = !empty($institusi['logo']) ? Helper::url('/uploads/logo/' . $institus
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?php echo htmlspecialchars($title); ?></title>
+    <?php
+        $cssFile = __DIR__ . '/../../public/assets/css/z-style.css';
+        $cssVer = file_exists($cssFile) ? filemtime($cssFile) : '1';
+    ?>
     <!-- Tab Favicon -->
-    <link rel="shortcut icon" href="<?php echo $logoSrc; ?>?v=<?php echo time(); ?>" type="image/png">
-    <link rel="icon" href="<?php echo $logoSrc; ?>?v=<?php echo time(); ?>" type="image/png">
+    <link rel="shortcut icon" href="<?php echo $logoSrc; ?>" type="image/png">
+    <link rel="icon" href="<?php echo $logoSrc; ?>" type="image/png">
     
     <!-- Zamrud Style Base (MTs RS Royal Sapphire Theme) -->
-    <link rel="stylesheet" href="<?php echo Helper::url('/assets/css/z-style.css'); ?>?v=<?php echo time(); ?>">
+    <link rel="stylesheet" href="<?php echo Helper::url('/assets/css/z-style.css'); ?>?v=<?php echo $cssVer; ?>">
     <script src="https://unpkg.com/lucide@latest"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <style>
