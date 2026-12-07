@@ -1423,107 +1423,161 @@ class AdminFinanceController {
         exit;
     }
 
+    private static function buildKomiteRekapTagihanData($db, $kelas_id, $kategori, $tagihan_nama, $status_filter, $allowed_cats) {
+        $sqlSiswa = "SELECT s.id, s.nama, s.nis, c.nama_kelas as kelas
+                     FROM siswa s
+                     LEFT JOIN kelas c ON s.kelas_id = c.id
+                     WHERE LOWER(s.status) = 'aktif'";
+        $paramsSiswa = [];
+        if ($kelas_id > 0) {
+            $sqlSiswa .= " AND s.kelas_id = ?";
+            $paramsSiswa[] = $kelas_id;
+        }
+        $sqlSiswa .= " ORDER BY c.tingkat ASC, c.nama_kelas ASC, s.nama ASC";
+        $stmtS = $db->prepare($sqlSiswa);
+        $stmtS->execute($paramsSiswa);
+        $siswas = $stmtS->fetchAll();
+
+        if (empty($siswas)) return [];
+
+        // Bulk query 1: fetch all relevant tagihan in one shot
+        $tagihanBySiswa = [];
+        if (!(!in_array('ALL', $allowed_cats) && empty($allowed_cats))) {
+            $sqlTag = "SELECT t.siswa_id, t.nama_tagihan, t.jumlah_tagihan, t.jatuh_tempo
+                       FROM keuangan_tagihan t
+                       JOIN siswa s ON t.siswa_id = s.id
+                       WHERE LOWER(s.status) = 'aktif'";
+            $paramsTag = [];
+
+            if ($kelas_id > 0) {
+                $sqlTag .= " AND s.kelas_id = ?";
+                $paramsTag[] = $kelas_id;
+            }
+            if (!empty($tagihan_nama)) {
+                $sqlTag .= " AND t.nama_tagihan = ?";
+                $paramsTag[] = $tagihan_nama;
+            } elseif (!empty($kategori)) {
+                $sqlTag .= " AND t.nama_tagihan IN (SELECT DISTINCT nama_tagihan FROM keuangan_komite_jenis WHERE kategori = ?)";
+                $paramsTag[] = $kategori;
+            }
+            if (!in_array('ALL', $allowed_cats)) {
+                $placeholders = implode(',', array_fill(0, count($allowed_cats), '?'));
+                $sqlTag .= " AND t.nama_tagihan IN (SELECT DISTINCT nama_tagihan FROM keuangan_komite_jenis WHERE kategori IN ($placeholders))";
+                $paramsTag = array_merge($paramsTag, $allowed_cats);
+            }
+
+            $stmtT = $db->prepare($sqlTag);
+            $stmtT->execute($paramsTag);
+            while ($row = $stmtT->fetch()) {
+                $tagihanBySiswa[$row['siswa_id']][] = $row;
+            }
+        }
+
+        // Bulk query 2: fetch all pembayaran totals grouped by (siswa_id, jenis_pembayaran) in one shot
+        $bayarMap = [];
+        $sqlBayar = "SELECT p.siswa_id, p.jenis_pembayaran, SUM(p.jumlah) as terbayar
+                     FROM keuangan_komite_pembayaran p
+                     JOIN siswa s ON p.siswa_id = s.id
+                     WHERE LOWER(s.status) = 'aktif'";
+        $paramsBayar = [];
+        if ($kelas_id > 0) {
+            $sqlBayar .= " AND s.kelas_id = ?";
+            $paramsBayar[] = $kelas_id;
+        }
+        $sqlBayar .= " GROUP BY p.siswa_id, p.jenis_pembayaran";
+        $stmtB = $db->prepare($sqlBayar);
+        $stmtB->execute($paramsBayar);
+        while ($b = $stmtB->fetch()) {
+            $bayarMap[$b['siswa_id']][$b['jenis_pembayaran']] = floatval($b['terbayar']);
+        }
+
+        $rekap = [];
+        foreach ($siswas as $s) {
+            $sid = $s['id'];
+            $tagihans = $tagihanBySiswa[$sid] ?? [];
+            $jumlah_tagihan_total = 0;
+            $terbayar_total = 0;
+            $unpaid_details = [];
+            $status_summary = 'Lunas';
+
+            foreach ($tagihans as $tag) {
+                $jumlah_tagihan_item = floatval($tag['jumlah_tagihan']);
+                $terbayar_item = $bayarMap[$sid][$tag['nama_tagihan']] ?? 0;
+                $sisa_item = $jumlah_tagihan_item - $terbayar_item;
+
+                $jumlah_tagihan_total += $jumlah_tagihan_item;
+                $terbayar_total += $terbayar_item;
+
+                if ($sisa_item > 0) {
+                    $status_summary = 'Belum Lunas';
+                    $unpaid_details[] = [
+                        'nama_tagihan' => $tag['nama_tagihan'],
+                        'jumlah' => $jumlah_tagihan_item,
+                        'terbayar' => $terbayar_item,
+                        'sisa' => $sisa_item,
+                        'jatuh_tempo' => $tag['jatuh_tempo']
+                    ];
+                }
+            }
+
+            if ($jumlah_tagihan_total == 0) {
+                $status_summary = 'Tidak Ada Tagihan';
+            }
+
+            if (!empty($status_filter) && $status_summary !== $status_filter) {
+                continue;
+            }
+
+            $rekap[] = [
+                'nama' => $s['nama'],
+                'nis' => $s['nis'],
+                'kelas' => $s['kelas'] ?? '-',
+                'status' => $status_summary,
+                'jumlah_tagihan' => $jumlah_tagihan_total,
+                'terbayar' => $terbayar_total,
+                'sisa' => $jumlah_tagihan_total - $terbayar_total,
+                'unpaid_details' => $unpaid_details
+            ];
+        }
+
+        return $rekap;
+    }
+
     public static function komiteRekapTagihan() {
         self::autoRolloverJatuhTempo();
         $db = Database::connect('core');
         $kelas_id = isset($_GET['kelas_id']) ? intval($_GET['kelas_id']) : 0;
-        $tagihan_nama = isset($_GET['tagihan_nama']) ? $_GET['tagihan_nama'] : '';
+        $kategori = isset($_GET['kategori']) ? trim($_GET['kategori']) : '';
+        $tagihan_nama = isset($_GET['tagihan_nama']) ? trim($_GET['tagihan_nama']) : '';
+        $status_filter = isset($_GET['status_filter']) ? trim($_GET['status_filter']) : '';
         
         $allowed_cats = self::getAllowedCategories();
-        
         $kelasList = $db->query("SELECT id, nama_kelas FROM kelas ORDER BY tingkat, nama_kelas")->fetchAll();
         
         if (!in_array('ALL', $allowed_cats)) {
             if (empty($allowed_cats)) {
                 $jenisTagihan = [];
+                $kategoriList = [];
             } else {
                 $quoted_cats = implode(',', array_map([$db, 'quote'], $allowed_cats));
                 $jenisTagihan = $db->query("SELECT * FROM keuangan_komite_jenis WHERE kategori IN ($quoted_cats) ORDER BY nama_tagihan ASC")->fetchAll();
+                $kategoriList = $db->query("SELECT DISTINCT kategori FROM keuangan_komite_jenis WHERE kategori IN ($quoted_cats) AND kategori IS NOT NULL AND kategori != '' ORDER BY kategori ASC")->fetchAll(\PDO::FETCH_COLUMN);
             }
         } else {
             $jenisTagihan = $db->query("SELECT * FROM keuangan_komite_jenis ORDER BY nama_tagihan ASC")->fetchAll();
+            $kategoriList = $db->query("SELECT DISTINCT kategori FROM keuangan_komite_jenis WHERE kategori IS NOT NULL AND kategori != '' ORDER BY kategori ASC")->fetchAll(\PDO::FETCH_COLUMN);
         }
-        
-        $rekap = [];
-        {
-            // Get all students (or filter by class)
-            if ($kelas_id > 0) {
-                $siswas = $db->query("SELECT s.id, s.nama, s.nis, c.nama_kelas as kelas FROM siswa s LEFT JOIN kelas c ON s.kelas_id = c.id WHERE s.kelas_id = $kelas_id AND (s.status = 'Aktif' OR s.status = 'aktif') ORDER BY c.tingkat ASC, c.nama_kelas ASC, s.nama ASC")->fetchAll();
-            } else {
-                $siswas = $db->query("SELECT s.id, s.nama, s.nis, c.nama_kelas as kelas FROM siswa s LEFT JOIN kelas c ON s.kelas_id = c.id WHERE (s.status = 'Aktif' OR s.status = 'aktif') ORDER BY c.tingkat ASC, c.nama_kelas ASC, s.nama ASC")->fetchAll();
-            }
-            foreach ($siswas as $s) {
-                $jumlah_tagihan_total = 0;
-                $terbayar_total = 0;
-                $unpaid_details = [];
-                $status_summary = 'Lunas';
 
-                // Query for tagihan based on filter
-                if (!empty($tagihan_nama)) {
-                    $stmtTagihan = $db->prepare("SELECT * FROM keuangan_tagihan WHERE siswa_id = ? AND nama_tagihan = ?");
-                    $stmtTagihan->execute([$s['id'], $tagihan_nama]);
-                } else {
-                    // Check allowed categories if empty tagihan_nama (ensure we only sum allowed categories for this role)
-                    if (!in_array('ALL', $allowed_cats) && empty($allowed_cats)) {
-                        $stmtTagihan = $db->prepare("SELECT * FROM keuangan_tagihan WHERE 1=0"); // Role has no access
-                    } else {
-                        // Assuming keuangan_tagihan has no kategori column, we must join or we assume all tagihan for this student.
-                        // For simplicity and since tagihan_nama links to komite_jenis, we can fetch all tagihan for the student.
-                        $stmtTagihan = $db->prepare("SELECT * FROM keuangan_tagihan WHERE siswa_id = ?");
-                    }
-                    $stmtTagihan->execute([$s['id']]);
-                }
-                
-                $tagihans = $stmtTagihan->fetchAll();
-
-                foreach ($tagihans as $tag) {
-                    $jumlah_tagihan_item = floatval($tag['jumlah_tagihan']);
-                    
-                    // Sum pembayaran for this specific tagihan
-                    $stmtBayar = $db->prepare("SELECT SUM(jumlah) as terbayar FROM keuangan_komite_pembayaran WHERE siswa_id = ? AND jenis_pembayaran = ?");
-                    $stmtBayar->execute([$s['id'], $tag['nama_tagihan']]);
-                    $bayar = $stmtBayar->fetch();
-                    $terbayar_item = ($bayar && $bayar['terbayar']) ? floatval($bayar['terbayar']) : 0;
-                    
-                    $sisa_item = $jumlah_tagihan_item - $terbayar_item;
-
-                    $jumlah_tagihan_total += $jumlah_tagihan_item;
-                    $terbayar_total += $terbayar_item;
-
-                    if ($sisa_item > 0) {
-                        $status_summary = 'Belum Lunas';
-                        $unpaid_details[] = [
-                            'nama_tagihan' => $tag['nama_tagihan'],
-                            'jumlah' => $jumlah_tagihan_item,
-                            'terbayar' => $terbayar_item,
-                            'sisa' => $sisa_item,
-                            'jatuh_tempo' => $tag['jatuh_tempo']
-                        ];
-                    }
-                }
-
-                if ($jumlah_tagihan_total == 0) {
-                    $status_summary = 'Tidak Ada Tagihan';
-                }
-                
-                $rekap[] = [
-                    'nama' => $s['nama'],
-                    'nis' => $s['nis'],
-                    'kelas' => $s['kelas'] ?? '-',
-                    'status' => $status_summary,
-                    'jumlah_tagihan' => $jumlah_tagihan_total,
-                    'terbayar' => $terbayar_total,
-                    'sisa' => $jumlah_tagihan_total - $terbayar_total,
-                    'unpaid_details' => $unpaid_details
-                ];
-            }
-        }
+        $rekap = self::buildKomiteRekapTagihanData($db, $kelas_id, $kategori, $tagihan_nama, $status_filter, $allowed_cats);
         
         self::render('finance_komite_rekap_tagihan', [
             'rekap' => $rekap,
             'kelasList' => $kelasList,
             'kelas_id' => $kelas_id,
+            'kategori' => $kategori,
+            'kategoriList' => $kategoriList,
             'tagihan_nama' => $tagihan_nama,
+            'status_filter' => $status_filter,
             'jenisTagihan' => $jenisTagihan,
             'active_page' => 'komite_rekap_tagihan'
         ], 'komite_rekap_tagihan');
@@ -1532,7 +1586,9 @@ class AdminFinanceController {
     public static function komiteRekapTagihanCetak() {
         $db = Database::connect('core');
         $kelas_id = isset($_GET['kelas_id']) ? intval($_GET['kelas_id']) : 0;
-        $tagihan_nama = isset($_GET['tagihan_nama']) ? $_GET['tagihan_nama'] : '';
+        $kategori = isset($_GET['kategori']) ? trim($_GET['kategori']) : '';
+        $tagihan_nama = isset($_GET['tagihan_nama']) ? trim($_GET['tagihan_nama']) : '';
+        $status_filter = isset($_GET['status_filter']) ? trim($_GET['status_filter']) : '';
         
         $kelas_nama = 'Semua Kelas';
         if ($kelas_id > 0) {
@@ -1540,66 +1596,8 @@ class AdminFinanceController {
             if ($kls) $kelas_nama = $kls['nama_kelas'];
         }
         
-        $rekap = [];
-        {
-            if ($kelas_id > 0) {
-                $siswas = $db->query("SELECT s.id, s.nama, s.nis, c.nama_kelas as kelas FROM siswa s LEFT JOIN kelas c ON s.kelas_id = c.id WHERE s.kelas_id = $kelas_id AND (s.status = 'Aktif' OR s.status = 'aktif') ORDER BY c.tingkat ASC, c.nama_kelas ASC, s.nama ASC")->fetchAll();
-            } else {
-                $siswas = $db->query("SELECT s.id, s.nama, s.nis, c.nama_kelas as kelas FROM siswa s LEFT JOIN kelas c ON s.kelas_id = c.id WHERE (s.status = 'Aktif' OR s.status = 'aktif') ORDER BY c.tingkat ASC, c.nama_kelas ASC, s.nama ASC")->fetchAll();
-            }
-            $allowed_cats = self::getAllowedCategories();
-            foreach ($siswas as $s) {
-                $jumlah_tagihan_total = 0;
-                $terbayar_total = 0;
-                $status_summary = 'Lunas';
-
-                if (!empty($tagihan_nama)) {
-                    $stmtTagihan = $db->prepare("SELECT * FROM keuangan_tagihan WHERE siswa_id = ? AND nama_tagihan = ?");
-                    $stmtTagihan->execute([$s['id'], $tagihan_nama]);
-                } else {
-                    if (!in_array('ALL', $allowed_cats) && empty($allowed_cats)) {
-                        $stmtTagihan = $db->prepare("SELECT * FROM keuangan_tagihan WHERE 1=0");
-                    } else {
-                        $stmtTagihan = $db->prepare("SELECT * FROM keuangan_tagihan WHERE siswa_id = ?");
-                    }
-                    $stmtTagihan->execute([$s['id']]);
-                }
-                
-                $tagihans = $stmtTagihan->fetchAll();
-
-                foreach ($tagihans as $tag) {
-                    $jumlah_tagihan_item = floatval($tag['jumlah_tagihan']);
-                    
-                    $stmtBayar = $db->prepare("SELECT SUM(jumlah) as terbayar FROM keuangan_komite_pembayaran WHERE siswa_id = ? AND jenis_pembayaran = ?");
-                    $stmtBayar->execute([$s['id'], $tag['nama_tagihan']]);
-                    $bayar = $stmtBayar->fetch();
-                    $terbayar_item = ($bayar && $bayar['terbayar']) ? floatval($bayar['terbayar']) : 0;
-                    
-                    $sisa_item = $jumlah_tagihan_item - $terbayar_item;
-
-                    $jumlah_tagihan_total += $jumlah_tagihan_item;
-                    $terbayar_total += $terbayar_item;
-
-                    if ($sisa_item > 0) {
-                        $status_summary = 'Belum Lunas';
-                    }
-                }
-
-                if ($jumlah_tagihan_total == 0) {
-                    $status_summary = 'Tidak Ada Tagihan';
-                }
-                
-                $rekap[] = [
-                    'nama' => $s['nama'],
-                    'nis' => $s['nis'],
-                    'kelas' => $s['kelas'] ?? '-',
-                    'status' => $status_summary,
-                    'jumlah_tagihan' => $jumlah_tagihan_total,
-                    'terbayar' => $terbayar_total,
-                    'sisa' => $jumlah_tagihan_total - $terbayar_total
-                ];
-            }
-        }
+        $allowed_cats = self::getAllowedCategories();
+        $rekap = self::buildKomiteRekapTagihanData($db, $kelas_id, $kategori, $tagihan_nama, $status_filter, $allowed_cats);
         
         include __DIR__ . '/../../resources/views/keuangan/finance_komite_rekap_tagihan_cetak.php';
     }

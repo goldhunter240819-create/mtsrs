@@ -1402,7 +1402,7 @@ class AbsenV2Controller {
         // Fetch all Top Data
         $sqlTop = "SELECT s.id, s.nama, s.nis, COALESCE(rks.kelas_id, s.kelas_id) as kelas_id, COALESCE(k_hist.nama_kelas, k.nama_kelas) as nama_kelas,
                    SUM(CASE WHEN a.status IN ('Hadir', 'Terlambat') THEN 1 ELSE 0 END) as total_hadir,
-                   SUM(CASE WHEN a.status = 'Alpa' THEN 1 ELSE 0 END) as total_alpa,
+                   SUM(CASE WHEN a.status = 'Alpa' AND WEEKDAY(a.tanggal) != 4 AND NOT EXISTS (SELECT 1 FROM kalender_pendidikan kp WHERE kp.kategori = 'Libur' AND a.tanggal BETWEEN kp.tanggal_mulai AND kp.tanggal_selesai) THEN 1 ELSE 0 END) as total_alpa,
                    COUNT(a.id) as total_hari_tercatat,
                    SEC_TO_TIME(AVG(TIME_TO_SEC(a.jam_masuk))) as avg_jam_masuk
                    FROM siswa s
@@ -1470,7 +1470,13 @@ class AbsenV2Controller {
 
         $rekap = [];
         foreach ($siswaList as $s) {
-            $stmt = $db_siakad->prepare("SELECT status, COUNT(*) as total FROM absensi_siswa WHERE siswa_id = ? AND MONTH(tanggal) = ? AND YEAR(tanggal) = ? GROUP BY status");
+            $stmt = $db_siakad->prepare("
+                SELECT a.status, COUNT(*) as total
+                FROM absensi_siswa a
+                WHERE a.siswa_id = ? AND MONTH(a.tanggal) = ? AND YEAR(a.tanggal) = ?
+                  AND NOT (a.status = 'Alpa' AND (WEEKDAY(a.tanggal) = 4 OR EXISTS (SELECT 1 FROM kalender_pendidikan kp WHERE kp.kategori = 'Libur' AND a.tanggal BETWEEN kp.tanggal_mulai AND kp.tanggal_selesai)))
+                GROUP BY a.status
+            ");
             $stmt->execute([$s['id'], $bulan, $tahun]);
             $res = $stmt->fetchAll();
             $r = ['Hadir'=>0, 'Sakit'=>0, 'Izin'=>0, 'Alpa'=>0, 'Bolos'=>0, 'Terlambat'=>0];
@@ -1502,7 +1508,7 @@ class AbsenV2Controller {
         // --- Fetch Top 3 Instansi & Per Kelas ---
         $sqlTop = "SELECT s.id, s.nama, s.nis, COALESCE(rks.kelas_id, s.kelas_id) as kelas_id, COALESCE(k_hist.nama_kelas, k.nama_kelas) as nama_kelas,
                    SUM(CASE WHEN a.status IN ('Hadir', 'Terlambat') THEN 1 ELSE 0 END) as total_hadir,
-                   SUM(CASE WHEN a.status = 'Alpa' THEN 1 ELSE 0 END) as total_alpa,
+                   SUM(CASE WHEN a.status = 'Alpa' AND WEEKDAY(a.tanggal) != 4 AND NOT EXISTS (SELECT 1 FROM kalender_pendidikan kp WHERE kp.kategori = 'Libur' AND a.tanggal BETWEEN kp.tanggal_mulai AND kp.tanggal_selesai) THEN 1 ELSE 0 END) as total_alpa,
                    COUNT(a.id) as total_hari_tercatat,
                    SEC_TO_TIME(AVG(TIME_TO_SEC(a.jam_masuk))) as avg_jam_masuk
                    FROM siswa s

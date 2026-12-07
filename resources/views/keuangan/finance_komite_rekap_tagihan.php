@@ -45,6 +45,16 @@ foreach($rekap as $r){
             </div>
 
             <div style="display:flex; flex-direction:column; align-items:flex-start; gap:4px;">
+                <label class="z-label" style="margin:0; font-size:10px; font-weight:700; letter-spacing:0.5px; color:#64748b;">KATEGORI</label>
+                <select name="kategori" class="z-field" style="width:auto; min-width:150px; padding:4px 10px; font-size:0.85rem; margin:0;" onchange="this.form.submit()">
+                    <option value="">- Semua Kategori -</option>
+                    <?php foreach(($kategoriList ?? []) as $kat): ?>
+                    <option value="<?php echo htmlspecialchars($kat); ?>" <?php echo ($kategori ?? '') === $kat ? 'selected' : ''; ?>><?php echo htmlspecialchars($kat); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+
+            <div style="display:flex; flex-direction:column; align-items:flex-start; gap:4px;">
                 <label class="z-label" style="margin:0; font-size:10px; font-weight:700; letter-spacing:0.5px; color:#64748b;">KELAS</label>
                 <select name="kelas_id" class="z-field" style="width:auto; min-width:120px; padding:4px 10px; font-size:0.85rem; margin:0;" onchange="this.form.submit()">
                     <option value="0">- Semua Kelas -</option>
@@ -53,10 +63,20 @@ foreach($rekap as $r){
                     <?php endforeach; ?>
                 </select>
             </div>
+
+            <div style="display:flex; flex-direction:column; align-items:flex-start; gap:4px;">
+                <label class="z-label" style="margin:0; font-size:10px; font-weight:700; letter-spacing:0.5px; color:#64748b;">STATUS</label>
+                <select name="status_filter" class="z-field" style="width:auto; min-width:130px; padding:4px 10px; font-size:0.85rem; margin:0;" onchange="this.form.submit()">
+                    <option value="">- Semua Status -</option>
+                    <option value="Belum Lunas" <?php echo ($status_filter ?? '') === 'Belum Lunas' ? 'selected' : ''; ?>>Belum Lunas</option>
+                    <option value="Lunas" <?php echo ($status_filter ?? '') === 'Lunas' ? 'selected' : ''; ?>>Lunas</option>
+                    <option value="Tidak Ada Tagihan" <?php echo ($status_filter ?? '') === 'Tidak Ada Tagihan' ? 'selected' : ''; ?>>Tidak Ada Tagihan</option>
+                </select>
+            </div>
             <div style="display:flex; align-items:center; gap:8px;">
                 <button type="submit" class="btn btn-primary" style="padding:4px 12px; font-size:0.85rem; height:auto;">Filter</button>
                 <?php if(!empty($rekap)): ?>
-                <a href="/keuangan/komite/rekap/cetak?kelas_id=<?php echo $kelas_id; ?>" target="_blank" class="btn btn-outline" style="padding:4px 12px; font-size:0.85rem; height:auto; display:flex; align-items:center; gap:5px;"><i data-lucide="printer" style="width:14px; height:14px;"></i> Cetak</a>
+                <a href="/keuangan/komite/rekap/cetak?kelas_id=<?php echo $kelas_id; ?>&kategori=<?php echo urlencode($kategori ?? ''); ?>&tagihan_nama=<?php echo urlencode($tagihan_nama ?? ''); ?>&status_filter=<?php echo urlencode($status_filter ?? ''); ?>" target="_blank" class="btn btn-outline" style="padding:4px 12px; font-size:0.85rem; height:auto; display:flex; align-items:center; gap:5px;"><i data-lucide="printer" style="width:14px; height:14px;"></i> Cetak</a>
                 <?php endif; ?>
             </div>
         </form>
@@ -66,7 +86,7 @@ foreach($rekap as $r){
         <tbody>
             <?php foreach($rekap as $p): ?>
             <tr>
-                <td><div class="z-uc"><div class="z-uc-av"><?php echo strtoupper(substr($p['nama'],0,2)); ?></div><div><div class="z-uc-name"><?php echo $p['nama']; ?></div><div class="z-uc-sub">NIS: <?php echo $p['nis']; ?></div></div></div></td>
+                <td><div class="z-uc"><div class="z-uc-av"><?php echo strtoupper(substr($p['nama'],0,2)); ?></div><div><div class="z-uc-name"><?php echo $p['nama']; ?></div><div class="z-uc-sub">NIS: <?php echo $p['nis']; ?> &bull; <?php echo htmlspecialchars($p['kelas'] ?? '-'); ?></div></div></div></td>
                 <td style="font-weight:600; font-size:.82rem;">Rp <?php echo number_format($p['jumlah_tagihan'],0,',','.'); ?></td>
                 <td style="font-weight:600; font-size:.82rem; color:#16a34a;">Rp <?php echo number_format($p['terbayar'],0,',','.'); ?></td>
                 <td style="font-weight:600; font-size:.82rem; color:#dc2626;">Rp <?php echo number_format($p['sisa'],0,',','.'); ?></td>

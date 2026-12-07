@@ -74,6 +74,8 @@ $tanggal_cetak = !empty($_GET['tanggal_cetak']) ? $_GET['tanggal_cetak'] : date(
     <div class="no-print" style="text-align: center;">
         <form action="" method="GET" class="filter-box">
             <input type="hidden" name="tagihan_nama" value="<?php echo htmlspecialchars($tagihan_nama ?? ''); ?>">
+            <input type="hidden" name="kategori" value="<?php echo htmlspecialchars($kategori ?? ''); ?>">
+            <input type="hidden" name="status_filter" value="<?php echo htmlspecialchars($status_filter ?? ''); ?>">
             <div>
                 <label style="font-weight: bold; display: block; text-align: left; margin-bottom: 5px;">Pilih Kelas:</label>
                 <select name="kelas_id" onchange="this.form.submit()">
@@ -118,6 +120,18 @@ $tanggal_cetak = !empty($_GET['tanggal_cetak']) ? $_GET['tanggal_cetak'] : date(
                 <th>Kelas</th>
                 <td>: <?php echo htmlspecialchars($kelas_nama); ?></td>
             </tr>
+            <?php if(!empty($kategori)): ?>
+            <tr>
+                <th>Kategori</th>
+                <td>: <?php echo htmlspecialchars($kategori); ?></td>
+            </tr>
+            <?php endif; ?>
+            <?php if(!empty($status_filter)): ?>
+            <tr>
+                <th>Status</th>
+                <td>: <?php echo htmlspecialchars($status_filter); ?></td>
+            </tr>
+            <?php endif; ?>
         </table>
     </div>
 
