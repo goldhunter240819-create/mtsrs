@@ -433,12 +433,20 @@ class AdminFinanceController {
         $db = Database::connect('core');
         $allowed_cats = self::getAllowedCategories();
         $selected_kat = isset($_GET['kategori']) ? trim($_GET['kategori']) : '';
+
+        // Auto-migrate kolom kategori pada keuangan_transaksi jika belum ada
+        try {
+            $colKat = $db->query("SHOW COLUMNS FROM keuangan_transaksi LIKE 'kategori'")->fetch();
+            if (!$colKat) {
+                $db->exec("ALTER TABLE keuangan_transaksi ADD COLUMN kategori VARCHAR(150) NULL DEFAULT 'Umum' AFTER keterangan");
+            }
+        } catch (\Exception $e) {}
         
         // Auto-sync missing transactions from APK (keuangan_transaksi) to Web (keuangan_komite_transaksi)
         // This ensures transactions inputted before the sync fix was deployed will appear on the web dashboard
         $db->exec("
             INSERT INTO keuangan_komite_transaksi (tanggal_transaksi, keterangan, jenis, kategori, jumlah, petugas_id)
-            SELECT t.tanggal_bayar, t.keterangan, t.jenis, t.kategori, t.jumlah, g.user_id
+            SELECT t.tanggal_bayar, t.keterangan, t.jenis, COALESCE(t.kategori, 'Umum'), t.jumlah, g.user_id
             FROM keuangan_transaksi t
             LEFT JOIN guru g ON t.guru_id = g.id
             WHERE t.siswa_id IS NULL
