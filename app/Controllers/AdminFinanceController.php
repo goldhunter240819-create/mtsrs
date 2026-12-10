@@ -319,7 +319,7 @@ class AdminFinanceController {
                     \App\Services\OneSignalService::sendNotification(
                         $title, 
                         $msg, 
-                        "https://mismifhda.my.id/apk/index.php?page=keuangan",
+                        "https://mtsroudlotussholihin.sch.id/apk/index.php?page=keuangan",
                         $data['siswa_ids']
                     );
                 }
@@ -441,28 +441,6 @@ class AdminFinanceController {
                 $db->exec("ALTER TABLE keuangan_transaksi ADD COLUMN kategori VARCHAR(150) NULL DEFAULT 'Umum' AFTER keterangan");
             }
         } catch (\Exception $e) {}
-        
-        // Auto-sync missing transactions from APK (keuangan_transaksi) to Web (keuangan_komite_transaksi)
-        // This ensures transactions inputted before the sync fix was deployed will appear on the web dashboard
-        $db->exec("
-            INSERT INTO keuangan_komite_transaksi (tanggal_transaksi, keterangan, jenis, kategori, jumlah, petugas_id)
-            SELECT t.tanggal_bayar, t.keterangan, t.jenis, COALESCE(t.kategori, 'Umum'), t.jumlah, g.user_id
-            FROM keuangan_transaksi t
-            LEFT JOIN guru g ON t.guru_id = g.id
-            WHERE t.siswa_id IS NULL
-              AND t.keterangan NOT LIKE '%Pembayaran Kas:%'
-              AND t.keterangan NOT LIKE '%Auto-Split%'
-              AND t.keterangan NOT LIKE '%Pembayaran Tagihan:%'
-              AND t.keterangan NOT LIKE '%Pelunasan Tagihan:%'
-              AND t.keterangan NOT LIKE '%Pengalihan%'
-              AND NOT EXISTS (
-                  SELECT 1 FROM keuangan_komite_transaksi kt
-                  WHERE kt.jenis = t.jenis 
-                    AND kt.jumlah = t.jumlah 
-                    AND kt.tanggal_transaksi = t.tanggal_bayar 
-                    AND kt.keterangan = t.keterangan
-              )
-        ");
 
         // 1. Hitung Pemasukan dan Pengeluaran
         $wherePembayaran = "";
